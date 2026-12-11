@@ -1,4 +1,4 @@
-import GLTableau
+import RTableau
 import ProvabilityLogic.Logic.GL.Basic
 
 /-!
@@ -17,7 +17,17 @@ open LogicGL ProofLabelledGentzen
 
 namespace Tableau
 
-/-- `A` as a formula of `ProvabilityLogic`, whose `∧ ∨ ↔ ◇` are abbreviations. -/
+/-- Whether `A` is a sentence of GL as `ProvabilityLogic` has it: it has no comparison, and its
+boxes are all `□`, of the system that is written with no number. -/
+def Formula.plain : Tableau.Formula → Bool
+  | .atom _ | .bot => true
+  | .neg A | .box 0 A | .dia 0 A => A.plain
+  | .and A B | .or A B | .imp A B | .iff A B => A.plain && B.plain
+  | .box .. | .dia .. | .prec .. | .preceq .. => false
+
+/-- `A` as a formula of `ProvabilityLogic`, whose `∧ ∨ ↔ ◇` are abbreviations. It is `A` if `A`
+is `plain`, and nothing is verified of a sentence that is not: a box is read without its
+system, and a comparison as `⊥`. -/
 def Formula.pl : Tableau.Formula → _root_.Formula String
   | .atom a => .atom a
   | .bot => .bot
@@ -26,8 +36,9 @@ def Formula.pl : Tableau.Formula → _root_.Formula String
   | .or A B => .or A.pl B.pl
   | .imp A B => .imp A.pl B.pl
   | .iff A B => .iff A.pl B.pl
-  | .box A => .box A.pl
-  | .dia A => .dia A.pl
+  | .box _ A => .box A.pl
+  | .dia _ A => .dia A.pl
+  | .prec .. | .preceq .. => .bot
 
 variable {R : Finset LabelRel} {Γ Δ : Finset (LabelledFormula String)}
 
@@ -108,12 +119,12 @@ its rule: `boxL` for `B, j` and `trans` for `irk`. -/
 def after (l : Line) : List Line → Deriver → Deriver
   | [], k => k
   | .fml j B :: ls, k => fun R Γ Δ =>
-    let i := match l with | .fml i _ | .rel i _ => i
+    let i := match l with | .fml i _ | .rel i _ _ => i
     given ((i, j) ∈ R) fun hij => given ((i ∶ B.pl.box) ∈ Γ) fun hB =>
       boxL i j B.pl hij hB <$> adds j [B] (after l ls k) R Γ Δ
-  | .rel a b :: ls, k => fun R Γ Δ =>
+  | .rel a b _ :: ls, k => fun R Γ Δ =>
     match l with
-    | .rel i j =>
+    | .rel i j _ =>
       let y := if b = j then i else j
       given ((a, y) ∈ R) fun h₁ => given ((y, b) ∈ R) fun h₂ =>
         trans a y b h₁ h₂ <$> after l ls k (insert (a, b) R) Γ Δ
@@ -126,7 +137,7 @@ def check : Tree → Deriver
       some (negR (union i B.pl (Finset.mem_insert_self _ _) h))
   | .closed i B, _, Γ, Δ => given ((i ∶ B.pl) ∈ Γ) fun hΓ => given ((i ∶ B.pl) ∈ Δ) fun hΔ =>
       some (union i B.pl hΓ hΔ)
-  | .exhausted, _, _, _ => none
+  | .exhausted, _, _, _ | .cycle .., _, _, _ => none
   | .step (.fml i A) new t, R, Γ, Δ =>
     match A, new with
     | .neg (.neg B), _ => suc (i ∶ B.pl.neg) (negR <$> adds i [B] (check t) R Γ Δ)
@@ -134,16 +145,16 @@ def check : Tree → Deriver
     | .neg (.or B C), _ => suc (i ∶ (B.or C).pl)
         (orR <$> check t R Γ (insert (i ∶ B.pl) (insert (i ∶ C.pl) Δ)))
     | .neg (.imp B C), _ => suc (i ∶ (B.imp C).pl) (impR <$> adds i [B] (check t) R Γ (insert (i ∶ C.pl) Δ))
-    | .neg (.box B), .rel _ j :: _ => suc (i ∶ B.pl.box) <|
+    | .neg (.box _ B), .rel _ j _ :: _ => suc (i ∶ B.pl.box) <|
         given (j ∉ (R ⸴ Γ ⟹ˡ insert (i ∶ B.pl.box) Δ).labels) fun hj =>
           boxRLob i j B.pl hj <$> check t (insert (i, j) R) (insert (j ∶ B.pl.box) Γ) (insert (j ∶ B.pl) Δ)
-    | .dia B, .rel _ j :: _ => ant (i ∶ B.dia.pl) <|
+    | .dia a B, .rel _ j _ :: _ => ant (i ∶ (B.dia a).pl) <|
         given (j ∉ (R ⸴ Γ ⟹ˡ insert (i ∶ B.pl.neg.box) Δ).labels) fun hj =>
           diaL i j B.pl hj <$> adds j [B] (check t) (insert (i, j) R) (insert (j ∶ B.pl.neg.box) Γ) Δ
-    | .neg (.dia B), _ => suc (i ∶ B.dia.pl) (negR <$> check t R (insert (i ∶ B.pl.neg.box) Γ) Δ)
-    | .box _, _ => after (.fml i A) new (check t) R Γ Δ
+    | .neg (.dia a B), _ => suc (i ∶ (B.dia a).pl) (negR <$> check t R (insert (i ∶ B.pl.neg.box) Γ) Δ)
+    | .box .., _ => after (.fml i A) new (check t) R Γ Δ
     | _, _ => none
-  | .step (.rel i j) new t, R, Γ, Δ => after (.rel i j) new (check t) R Γ Δ
+  | .step (.rel i j a) new t, R, Γ, Δ => after (.rel i j a) new (check t) R Γ Δ
   | .split (.fml i A) _ t₁ _ t₂, R, Γ, Δ =>
     match A with
     | .neg (.and B C) => suc (i ∶ (B.and C).pl)
@@ -161,17 +172,29 @@ def check : Tree → Deriver
 
 /-! ### An open branch as a countermodel -/
 
+/-- The lines of the first open branch below, oldest first, if there is one. -/
+def Tree.openBranch : Tree → Option (List Line)
+  | .step _ new t => (new ++ ·) <$> t.openBranch
+  | .split _ new₁ t₁ new₂ t₂ => ((new₁ ++ ·) <$> t₁.openBranch).or ((new₂ ++ ·) <$> t₂.openBranch)
+  | .closed .. | .cycle .. => none
+  | .exhausted => some []
+
+/-- The worlds of a line. -/
+def Line.worlds : Line → List Nat
+  | .fml i _ => [i]
+  | .rel i j _ => [i, j]
+
 /-- The lines of the first open branch of `t`, oldest first. -/
 def branch (t : Tableau) : List Line := .fml 0 (.neg t.sentence) :: t.tree.openBranch.getD []
 
 /-- The Kripke model the open branch describes: a world for each label, `irj` as the relation
 and `p, i` as the valuation. -/
-abbrev model (t : Tableau) : Model (Fin ((t.branch.flatMap Line.worlds).max?.getD 0 + 1)) String where
-  Rel' i j := Line.rel i j ∈ t.branch
+abbrev model (t : Tableau) : _root_.Model (Fin ((t.branch.flatMap Line.worlds).max?.getD 0 + 1)) String where
+  Rel' i j := Line.rel i j 0 ∈ t.branch
   Val' i a := Line.fml i (.atom a) ∈ t.branch
 
-open Model.World in
-instance decForces [Nonempty κ] [Fintype κ] (M : Model κ String) [DecidableRel M.Rel']
+open _root_.Model.World in
+instance decForces [Nonempty κ] [Fintype κ] (M : _root_.Model κ String) [DecidableRel M.Rel']
     [∀ x a, Decidable (M.Val' x a)] (x : κ) : ∀ A, Decidable (Forces M x A)
   | .atom a => inferInstanceAs (Decidable (M.Val' x a))
   | .bot => inferInstanceAs (Decidable False)
@@ -192,12 +215,13 @@ abbrev verdict (t : Tableau) : Prop := Verdict t.sentence.pl t.tree.isClosed
 /-- The derivation of a closed tableau, or the countermodel of an open one, as a proof of its
 verdict, if its rules were applied properly. -/
 def certificate (t : Tableau) : Option (PLift (Verdict t.sentence.pl t.tree.isClosed)) :=
+  if !t.sentence.plain then none else
   match t.tree.isClosed with
   | true => (check t.tree ∅ ∅ {0 ∶ t.sentence.pl}).map fun p => ⟨iff_provableLabelledGentzen.mpr ⟨p⟩⟩
   | false =>
     given (∀ x y z : t.model.World, x ≺ y → y ≺ z → x ≺ z) fun trans =>
     given (∀ x : t.model.World, ¬x ≺ x) fun irrefl =>
-    given (¬Model.World.Forces t.model 0 t.sentence.pl) fun h =>
+    given (¬_root_.Model.World.Forces t.model 0 t.sentence.pl) fun h =>
       have : t.model.IsFiniteGL := { trans, irrefl }
       some ⟨not_mem_of_concrete_not_forces t.model h⟩
 
