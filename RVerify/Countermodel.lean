@@ -265,19 +265,32 @@ def Line.last : Line → ℕ
   | .fml i _ => i
   | .rel i j => max i j
 
+/-- The pairs of worlds, the first of which the `branch` has seeing the second. -/
+def rels (branch : List Line) : List (ℕ × ℕ) :=
+  branch.filterMap fun
+    | .rel i j => some (i, j)
+    | _ => none
+
+/-- The worlds of the `branch`, each time with a sentence letter that it has there. -/
+def atoms (branch : List Line) : List (ℕ × String) :=
+  branch.filterMap fun
+    | .fml i (.atom a) => some (i, a)
+    | _ => none
+
 /-- The model that the `branch` describes: a world for each of its labels, seeing those that
 the branch has it see, with the letters that the branch has there, and the boxed formulas
 ranked there in the order that the decision procedure finds for the comparisons it has there,
 `witnessed`. It is the procedure's own model of the branch. -/
-def KripkeModel.ofBranch (branch : List Line) : KripkeModel (Fin (branch.foldl (fun n l => max n l.last) 0 + 1)) where
-  sees i j := Line.rel i j ∈ branch
-  letter i a := Line.fml i (.atom a) ∈ branch
+def KripkeModel.ofBranch (branch : List Line) :
+    KripkeModel (Fin (branch.foldl (fun n l => max n l.last) 0 + 1)) where
+  sees i j := (rels branch).any (fun p => p.1 == i.1 && p.2 == j.1) = true
+  letter i a := (atoms branch).any (fun p => p.1 == i.1 && p.2 == a) = true
   rank i A := ((witnessed branch i).findIdx? (·.contains A)).getD (witnessed branch i).length
 
 instance (branch : List Line) : DecidableRel (KripkeModel.ofBranch branch).sees :=
-  fun i j => inferInstanceAs (Decidable (Line.rel i j ∈ branch))
+  fun i j => inferInstanceAs (Decidable ((rels branch).any (fun p => p.1 == i.1 && p.2 == j.1) = true))
 
 instance (branch : List Line) (w a) : Decidable ((KripkeModel.ofBranch branch).letter w a) :=
-  inferInstanceAs (Decidable (Line.fml w (.atom a) ∈ branch))
+  inferInstanceAs (Decidable ((atoms branch).any (fun p => p.1 == w.1 && p.2 == a) = true))
 
 end Tableau
