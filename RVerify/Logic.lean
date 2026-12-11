@@ -1,4 +1,4 @@
-import RTableau
+import RVerify.Check
 import ProvabilityLogic.Logic.GL.Basic
 
 /-!
@@ -83,6 +83,25 @@ theorem of_gl {C : _root_.Formula Atom} (Xs : List {X : _root_.Formula Atom // X
       rcases List.mem_cons.mp hY with rfl | hY
       exacts [hX, h Y hY]
 
+/-- What holds at a world of a finite model of GL whenever the theorems `Xs` of R⁻ hold there
+and at every world it sees is a theorem of R⁻: `□X` is a theorem for each `X` of them. -/
+theorem of_gl_boxed {C : _root_.Formula Atom} (Xs : List (_root_.Formula Atom))
+    (hXs : ∀ X ∈ Xs, X ∈ LogicRMinus)
+    (hC : ∀ (κ : Type) [Nonempty κ] (M : _root_.Model κ Atom) [M.IsFiniteGL] (w : M.World),
+      (∀ X ∈ Xs, w ⊩[M] X ∧ w ⊩[M] □X) → w ⊩[M] C) : C ∈ LogicRMinus := by
+  induction Xs generalizing C with
+  | nil =>
+    refine gl (LogicGL.iff_forces.mpr ?_)
+    intro κ _ M _ w
+    exact hC κ M w (by simp)
+  | cons X Xs ih =>
+    have hX := hXs X (by simp)
+    refine mdp (mdp (ih (fun Y hY => hXs Y (by simp [hY])) ?_) hX) (nec hX)
+    intro κ _ M _ w h hX hbX
+    exact hC κ M w fun Y hY => by
+      rcases List.mem_cons.mp hY with rfl | hY
+      exacts [⟨hX, hbX⟩, h Y hY]
+
 /-- `□A ≺ □B → □A` -/
 theorem witnessed (A B : Tableau.Formula) : (#(.prec A B) 🡒 □A.pl) ∈ LogicRMinus := by
   refine of_gl [⟨_, ax (.strict A B)⟩, ⟨_, ax (.witnessed A B)⟩] ?_
@@ -132,13 +151,6 @@ theorem prec_trans (Z X Y : Tableau.Formula) (c : Atom) (hc : c = .prec X Y ∨ 
 end LogicRMinus
 
 /-! ### Circles of comparisons -/
-
-/-- Whether the comparisons `cs` lead from `□X` to `□Y`: the first is of `□X`, each after it of
-the second formula of the one before, and the last is with `□Y`. -/
-def leads : List Tableau.Formula → Tableau.Formula → Tableau.Formula → Bool
-  | [], X, Y => X = Y
-  | .prec A B :: cs, X, Y | .preceq A B :: cs, X, Y => A = X && leads cs B Y
-  | _, _, _ => false
 
 /-- `c₁ → c₂ → ... → D`, for the formulas `cs`. -/
 def assuming : List Tableau.Formula → _root_.Formula Atom → _root_.Formula Atom

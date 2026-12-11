@@ -1,21 +1,58 @@
 # verify-provability
 
-Lean checks what a tableau of
-[decide-provability](https://github.com/transhumanist-atom-understander/decide-provability)
-shows, with [`ProvabilityLogic`](https://github.com/FormalizedFormalLogic/ProvabilityLogic):
-that its sentence is a theorem of Guaspari and Solovay's R⁻ if the tableau closed, and that it
-is not if a branch stayed open; and of GL, `ProvabilityLogic`'s `LogicGL`, if the sentence has
-no witness comparison. It is a Lean library, `RVerify`, that the Python package `rtableau` of
-[wrap-provability](https://github.com/transhumanist-atom-understander/wrap-provability) uses;
-use it from there. It depends on `decide-provability` and on `ProvabilityLogic`, hence on
-Mathlib, which is why it is a project of its own: the decider builds in seconds without it.
+Says of a sentence whether what its tableau decides is proved: the tableau of
+[decide-provability](https://github.com/transhumanist-atom-understander/decide-provability),
+for sentences of Guaspari and Solovay's R⁻, which is GL with the witness comparisons `□A ≺ □B`
+and `□A ≼ □B`. If the tableau closes, that the sentence is a theorem of R⁻, and of GL,
+[`ProvabilityLogic`](https://github.com/FormalizedFormalLogic/ProvabilityLogic)'s `LogicGL`, if
+it has no comparison; if a branch stays open, that it is not.
 
-## What is proved
+It is a program, `verifier`, that is asked about sentences, as the decider is, and the proof
+that what it says is so. The Python package `rtableau` of
+[wrap-provability](https://github.com/transhumanist-atom-understander/wrap-provability) runs
+it; use it from there:
+
+```python
+from rtableau import Verifier
+
+with Verifier("/path/to/verify-provability") as v:
+    v.verified("⊡(Π ↔ □□Π ≺ □Π) → □Π")   # True: that it is a theorem of R⁻ is proved
+    v.verified("□p → p")                  # True: that it is not a theorem of GL is proved
+```
+
+It depends on `decide-provability`, whose procedure it runs, and on `ProvabilityLogic`, hence
+on Mathlib, which is why it is a project of its own: the decider builds in seconds without it.
+
+## What is verified
+
+The program computes one function of a sentence, `Tableau.verified`, and one thing is proved
+of that function, `Tableau.verified_sound`:
+
+    verified A = true → (closes A = true ↔ A.pl ∈ A.logic)
+
+`closes A` is what the decider answers when asked whether the tableau for `A` closes. `A.pl`
+is the sentence as a formula of `ProvabilityLogic`, and `A.logic` is `LogicGL` if `A` has no
+comparison and `Tableau.LogicRMinus` if it has. So where `verified` is true, the decider is
+right about the sentence, whichever it says.
+
+Nothing is proved of the tableau procedure, which may be anything: `verified` runs it, and
+checks what it made.
+
+If the tableau closes, its tree is gone through from the root, with the lines of the branch so
+far. Each line must be there by a rule applied to a line above it, with what else the rule
+wants on the branch; a rule that starts a world must start a new one; and each branch must end
+in a contradiction, or a circle of comparisons, that is on it. A tree that passes is a proof.
+A branch says something of a model, that `A` holds at the world it names `i`, or that `i` sees
+`j`, and in a finite model of GL each of GL's rules, applied to a branch that is true of the
+model, gives a branch that is, or two of which one is: the rule for `¬□B` with the last world
+seen where `B` fails, where `□B` holds. A closed branch is true of no model. So the negation
+of the sentence holds in no finite model of GL, and GL is complete for those, by
+`ProvabilityLogic`: the sentence is a theorem of GL.
 
 `ProvabilityLogic` has GL and not R⁻, so R⁻ is defined here, as GL with assumptions. A
-comparison, `□A ≺ □B` or `□A ≼ □B`, is a sentence letter of GL's language, and a theorem of R⁻
-is what the theorems of GL and the axioms for comparisons give by modus ponens and
-necessitation, `Tableau.LogicRMinus`. The axioms are Guaspari and Solovay's:
+comparison is a sentence letter of GL's language, and a theorem of R⁻ is what the theorems of
+GL and the axioms for comparisons give by modus ponens and necessitation, `Tableau.LogicRMinus`.
+The axioms are Guaspari and Solovay's:
 
     □A ≺ □B → □(□A ≺ □B)        □A ≼ □B → □(□A ≼ □B)
     □A ≼ □B → □A
@@ -23,107 +60,68 @@ necessitation, `Tableau.LogicRMinus`. The axioms are Guaspari and Solovay's:
     □A ≺ □B ↔ □A ≼ □B ∧ ¬(□B ≼ □A)
     □A ∨ □B → □A ≼ □B ∨ □B ≺ □A
 
-A closed tableau is checked as a derivation. A branch is a sequent of `ProvabilityLogic`'s
-labelled calculus `G3KGL` for GL, and each of GL's tableau rules a rule of the calculus, read
-upwards. Each rule for comparisons rests on a theorem of R⁻, such as `□A ≺ □B → □A`, and with
-that on the left of the sequent it is the calculus's rule for an implication. So the tableau is
-a derivation in GL from assumptions: of its sentence at the root, from the theorems of R⁻ that
-its rules rest on, each assumed at the root as `B` and as `□B`, which gives it at every world.
-The calculus is complete for GL, by `ProvabilityLogic`, so GL proves that the assumptions imply
-the sentence, and since each is proved here to be a theorem of R⁻, so is the sentence.
+The rules for comparisons are not true of every model of GL. Each rests on a theorem of R⁻, as
+`□A ≺ □B, i ⟹ □A, i` does on `□A ≺ □B → □A`, and is true of a model where that theorem holds.
+So a tree with such rules shows that its sentence holds at a world of a finite model of GL if
+the theorems its rules rest on hold there and at every world it sees: GL proves the sentence
+from those theorems and their necessitations, and it is a theorem of R⁻. A sentence of GL must
+have a tree with no such rule, as its tableau has.
 
-An open tableau is checked by the model that its first open branch describes: a finite tree,
-with the letters the branch has at each world, and at each world an order for the boxed
-formulas that first hold there, the one the decider finds. R⁻ is proved sound for such models,
-whatever their orders, and Lean evaluates the sentence in this one: it fails at the root, so it
-is not a theorem.
+If the tableau doesn't close, its first open branch describes a model: a finite tree, with the
+letters the branch has at each world, and at each world an order for the boxed formulas that
+first hold there, the one the decider finds. R⁻ is proved sound for such models, whatever
+their orders, and what a branch describes is such a model, whatever the branch is. The program
+works out where each formula in the sentence holds, and the sentence must fail at the first
+world: it is then not a theorem of R⁻, and so not of GL.
 
-What a tableau `t` shows is `t.verdict`, and `t.verified` is that it is so:
+## What is trusted
 
-    t.tree.isClosed = true ↔ t.sentence.pl ∈ t.sentence.logic
+The definition of R⁻ above, and `ProvabilityLogic`'s of GL. Lean's kernel checks the proof of
+`verified_sound` when the project is built, and the proof rests on Lean's three axioms and
+nothing else. The decider is not trusted to build the tableau that it should, since whatever it
+builds is checked.
 
-`t.sentence.pl` is the sentence as a formula of `ProvabilityLogic`, and its logic is `LogicGL`
-if it has no comparison and `Tableau.LogicRMinus` if it has. And `tableau% "A"` is the tableau
-that the decision procedure builds for the sentence `A`: the decider's library is part of this
-one, and Lean runs it as it elaborates the term. So this proves what the tableau of
-`□p ≺ □q → □p` shows, with no file of the tableau, and as the tableau is closed, that the
-sentence is a theorem of R⁻:
+The program is `verified` as Lean compiles it, and the proof is of `verified` as Lean defines
+it. That the two agree is trusted, as it is of anything Lean proves by running a compiled
+program: Lean's kernel proves the check right, once, and does not go through the tableau of
+each sentence itself.
 
-    import RVerify
-
-    noncomputable def t : Tableau := tableau% "□p ≺ □q → □p"
-
-    theorem proof : t.verdict := t.verified
-
-    example : t.sentence.pl ∈ Tableau.LogicRMinus := proof.mp (by decide)
-
-Nothing here is trusted but the definition of R⁻. The derivation and the model are built from
-the tableau by functions that Lean's kernel evaluates, and a tableau whose rules were not
-applied as they should be has neither; the decider is not trusted to build the tableau that it
-should, since whatever it builds is checked.
-
-## What the kernel evaluates
-
-The kernel has to find out that there is a derivation or a model, and not what it is: the
-certificate of a tableau is an `Option`, and `verified` asks only whether it is `some`. So the
-proofs in it are never evaluated, and neither are the sequents, which are finite sets of
-`ProvabilityLogic`'s. What is evaluated is the bookkeeping that says a rule applies: that a
-formula is in a sequent, and that a world is new to it.
-
-The kernel is slow to compare formulas, up to a millisecond for two of them, and a sequent has
-many. So `check` takes each sequent with a `Shadow`: search trees of what the sequent is known
-to have, each formula under a number worked out from it, and a bound on its worlds, with
-proofs that what is in the trees is in the sequent and that its worlds are below the bound. A
-formula is looked for by its number, and compared only with what has that number, and a world
-at or past the bound is new. The theorems of R⁻ that a tableau assumes are told apart by their
-numbers alone: were two to have the same number, one would not be assumed, and a tableau that
-needed it would be rejected, which is the worst that a number can do.
-
-A long branch is a deep calculation, so `verified` raises the limit that the kernel has on
-those, `maxRecDepth`, for its own proof.
+`verified` is false where the check fails, which says only that the decision was not shown: by
+a fault in the decider, or in the check, which is not proved to pass every tableau that the
+decider builds. It passes all that it has been given.
 
 ## Building
 
     $ lake exe cache get   # Mathlib's prebuilt artifacts
     $ lake build           # then Foundation and ProvabilityLogic, from source: slow, once
 
+That checks the proof and builds the program, `.lake/build/bin/verifier`, which has none of the
+proof in it, and nothing of Mathlib: it is the decider's library and one module of this one.
+It reads requests on its input, a line of JSON each, and answers each on a line:
+
+    $ echo '{"ask": "verified", "sentence": "□(□p → p) → □p"}' | .lake/build/bin/verifier
+    {"ok":true}
+
+A sentence that doesn't parse is answered with `{"error": ...}`. The program takes two or
+three times as long as the decider takes to say whether the tableau closes, since it builds
+the tableau twice, once as the decider does and once to check it: a tenth of a millisecond for
+a small sentence, and less than a tenth of a second for a tableau of thirty thousand lines.
+
 `decide-provability` is required at `main`, and `lake-manifest.json` is not committed, so a
 fresh checkout builds against the decider's latest commit; an older checkout moves to it with
 `lake update decide-provability`. As `lake update` raises this project's toolchain to the newest
-of its dependencies', the decider's must be no newer than Mathlib's. Everything else is pinned
-in the lakefile: `ProvabilityLogic` to a commit, and with it Mathlib, and the
-[Lean REPL](https://github.com/augustepoiroux/repl)
-to the tag for this project's toolchain, so the two move together.
-
-The wrapper runs the REPL in this project, with `RVerify` imported once, which takes some
-seconds, most of it Mathlib, and has it check the two lines above, of a sentence: the
-definition of `t`, by `tableau%`, and the theorem `proof`. Lean's kernel evaluates the
-tableau's certificate, and the theorem is rejected if there is none. The same lines check on
-their own in this project, in a file that imports `RVerify`, with `lake env lean`.
-
-A tableau can be given as a term instead, as the decider prints it: its Lean file, with the
-header changed to `import RVerify` and `theorem proof : t.verdict := t.verified` added, checks
-in the same way, and that is how a tableau written or changed by hand is checked. But Lean is
-far slower to read a large term than to build it: a tableau of three thousand lines is built and
-checked in a third of a second, and read from its file in a minute.
-
-A small tableau is built and checked in some hundredths of a second, and that of the Parikh
-sentence, `⊡(Π ↔ □□Π ≺ □Π) → □Π`, of 46 lines, in a fifth of a second. An open tableau is
-checked by one branch, so its size costs little: one of a hundred thousand lines takes ten
-seconds, most of them to make a term of it. A closed tableau is checked line by line, and what
-costs there is long formulas, many worlds and long branches. The tableau of 133 lines of
-`□p → □…□p`, with 32 boxes, takes six seconds, and with 64, a minute; one with a branch of a
-thousand lines takes thirteen seconds; and one of 17,000 lines, for three sentences that
-comparisons define, takes over a minute.
+of its dependencies', the decider's must be no newer than Mathlib's. `ProvabilityLogic` is
+pinned to a commit in the lakefile, and with it Mathlib.
 
 ## Files
 
+- `RVerify/Check.lean`: the check, `Tableau.verified`, and nothing else: all of the program
+  but the reading of requests.
+- `Main.lean`: the program.
 - `RVerify/Logic.lean`: R⁻, as GL with the axioms for comparisons, and the theorems of R⁻ that
   the tableau rules for comparisons rest on.
-- `RVerify/Derivation.lean`: a closed tableau as a derivation in `G3KGL` from those theorems,
-  what is so derived as a theorem of R⁻, and the search trees that a sequent is checked with.
+- `RVerify/Closed.lean`: a tree that passes the check is a proof of its sentence.
 - `RVerify/Countermodel.lean`: the finite trees that are models of R⁻, the soundness of R⁻ in
-  them, and an open branch as one.
-- `RVerify.lean`: what a tableau shows, `Tableau.verdict`, the theorem `Tableau.verified`, that
-  it is so, which Lean's kernel proves by evaluating the derivation or the model, and
-  `tableau%`, the tableau of a sentence.
+  them, and the model of an open branch as one, where a sentence that the check says fails
+  does.
+- `RVerify.lean`: the theorem, `Tableau.verified_sound`.

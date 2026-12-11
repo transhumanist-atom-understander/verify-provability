@@ -1,13 +1,19 @@
 import RVerify.Logic
 
 /-!
-# Models of R⁻
+# An open tableau is a refutation
 
 A model here is a finite tree of worlds, with the sentence letters that hold at each and, at
 each, a rank for every boxed formula: when it is witnessed, among those that first hold there.
 A comparison holds at a world as its two boxed formulas came to hold on the way down to it.
 The theorems of R⁻ hold at every world of every such model (`sound`), so a sentence that fails
-at a world of one is not a theorem (`not_mem`): what an open branch of a tableau is checked by.
+at a world of one is not a theorem (`not_mem`).
+
+An open branch of a tableau describes such a model, and `refuted` works out whether the
+tableau's sentence fails at its first world. What it works out is what holds in the model
+(`Countermodel.truth_iff`), and the model is a tree whatever the branch is
+(`Countermodel.of_isTree`): so a sentence that `refuted` says fails is not a theorem of R⁻
+(`refuted_sound`).
 -/
 
 namespace Tableau
@@ -205,92 +211,111 @@ theorem not_mem [Finite κ] (hM : M.IsTree) {A : Tableau.Formula} (w : κ) (h : 
     A.pl ∉ LogicRMinus :=
   fun hA => h ((M.forces_pl A w).mp (sound hM hA w))
 
-/-- A sentence that fails at the first world of a tree on worlds `0`, ..., `n` is not a theorem
-of R⁻. -/
-theorem not_mem_fin {n : ℕ} {M : KripkeModel (Fin (n + 1))} (hM : M.IsTree) {A : Tableau.Formula}
-    (h : ¬M.Sat A 0) : A.pl ∉ LogicRMinus :=
-  have : Finite (Fin (n + 1)) := Finite.of_fintype _
-  not_mem hM 0 h
-
 end sound
-
-/-! ### Deciding what holds -/
-
-instance decBefore {n} (M : KripkeModel (Fin n)) [DecidableRel M.sees] (lt : ℕ → ℕ → Prop)
-    [DecidableRel lt] (P Q : Fin n → Prop) [DecidablePred P] [DecidablePred Q] (p q w) :
-    Decidable (M.before lt P Q p q w) := by
-  unfold before
-  infer_instance
-
-instance decSat {n} (M : KripkeModel (Fin n)) [DecidableRel M.sees] [∀ w a, Decidable (M.letter w a)] :
-    ∀ A w, Decidable (M.Sat A w)
-  | .atom a, w => inferInstanceAs (Decidable (M.letter w a))
-  | .bot, _ => inferInstanceAs (Decidable False)
-  | .neg A, w => haveI := decSat M A w; inferInstanceAs (Decidable (¬M.Sat A w))
-  | .and A B, w => haveI := decSat M A w; haveI := decSat M B w
-      inferInstanceAs (Decidable (M.Sat A w ∧ M.Sat B w))
-  | .or A B, w => haveI := decSat M A w; haveI := decSat M B w
-      inferInstanceAs (Decidable (M.Sat A w ∨ M.Sat B w))
-  | .imp A B, w => haveI := decSat M A w; haveI := decSat M B w
-      inferInstanceAs (Decidable (M.Sat A w → M.Sat B w))
-  | .iff A B, w => haveI := decSat M A w; haveI := decSat M B w
-      inferInstanceAs (Decidable (M.Sat A w ↔ M.Sat B w))
-  | .box A, w => haveI := decSat M A
-      inferInstanceAs (Decidable (∀ v, M.sees w v → M.Sat A v))
-  | .dia A, w => haveI := decSat M A
-      inferInstanceAs (Decidable (∃ v, M.sees w v ∧ M.Sat A v))
-  | .prec A B, w => haveI := decSat M A; haveI := decSat M B
-      inferInstanceAs (Decidable (M.before (· < ·) (fun v => ∀ u, M.sees v u → M.Sat A u)
-        (fun v => ∀ u, M.sees v u → M.Sat B u) (M.rank · A) (M.rank · B) w))
-  | .preceq A B, w => haveI := decSat M A; haveI := decSat M B
-      inferInstanceAs (Decidable (M.before (· ≤ ·) (fun v => ∀ u, M.sees v u → M.Sat A u)
-        (fun v => ∀ u, M.sees v u → M.Sat B u) (M.rank · A) (M.rank · B) w))
 
 end KripkeModel
 
-/-! ### An open branch as a model -/
+/-! ### What the check works out is what holds -/
 
-/-- The lines of the first open branch of the tree, oldest first, if it has one. -/
-def Tree.openBranch : Tree → Option (List Line)
-  | .step _ new t => (new ++ ·) <$> t.openBranch
-  | .split _ n₁ t₁ n₂ t₂ =>
-    match t₁.openBranch with
-    | some branch => some (n₁ ++ branch)
-    | none => (n₂ ++ ·) <$> t₂.openBranch
-  | .closed .. | .cycle .. => none
-  | .exhausted => some []
+namespace Countermodel
 
-/-- The last of the worlds of the line. -/
-def Line.last : Line → ℕ
-  | .fml i _ => i
-  | .rel i j => max i j
+open KripkeModel
 
-/-- The pairs of worlds, the first of which the `branch` has seeing the second. -/
-def rels (branch : List Line) : List (ℕ × ℕ) :=
-  branch.filterMap fun
-    | .rel i j => some (i, j)
-    | _ => none
+variable {n : ℕ} (m : Countermodel n)
 
-/-- The worlds of the `branch`, each time with a sentence letter that it has there. -/
-def atoms (branch : List Line) : List (ℕ × String) :=
-  branch.filterMap fun
-    | .fml i (.atom a) => some (i, a)
-    | _ => none
+/-- The model that the check asks about: a world sees the worlds that it has below it. -/
+def model : KripkeModel (Fin n) where
+  sees i j := j ∈ m.below[i]
+  letter i a := m.letter i a = true
+  rank := m.rank
 
-/-- The model that the `branch` describes: a world for each of its labels, seeing those that
-the branch has it see, with the letters that the branch has there, and the boxed formulas
-ranked there in the order that the decision procedure finds for the comparisons it has there,
-`witnessed`. It is the procedure's own model of the branch. -/
-def KripkeModel.ofBranch (branch : List Line) :
-    KripkeModel (Fin (branch.foldl (fun n l => max n l.last) 0 + 1)) where
-  sees i j := (rels branch).any (fun p => p.1 == i.1 && p.2 == j.1) = true
-  letter i a := (atoms branch).any (fun p => p.1 == i.1 && p.2 == a) = true
-  rank i A := ((witnessed branch i).findIdx? (·.contains A)).getD (witnessed branch i).length
+theorem box_iff (a : Vector Bool n) (i : Fin n) :
+    (m.box a)[i] = true ↔ ∀ j, m.model.sees i j → a[j] = true := by
+  simp [box, model]
 
-instance (branch : List Line) : DecidableRel (KripkeModel.ofBranch branch).sees :=
-  fun i j => inferInstanceAs (Decidable ((rels branch).any (fun p => p.1 == i.1 && p.2 == j.1) = true))
+theorem dia_iff (a : Vector Bool n) (i : Fin n) :
+    (m.dia a)[i] = true ↔ ∃ j, m.model.sees i j ∧ a[j] = true := by
+  simp [dia, model]
 
-instance (branch : List Line) (w a) : Decidable ((KripkeModel.ofBranch branch).letter w a) :=
-  inferInstanceAs (Decidable ((atoms branch).any (fun p => p.1 == w.1 && p.2 == a) = true))
+/-- The worlds a world has above it are those that have it below. -/
+def Converse : Prop := ∀ i j : Fin n, i ∈ m.above[j] ↔ j ∈ m.below[i]
+
+variable {m}
+
+theorem compare_iff (hm : m.Converse) (lt : ℕ → ℕ → Bool) (p q : Vector Bool n) (rp rq : Fin n → ℕ)
+    (w : Fin n) :
+    (m.compare lt p q rp rq)[w] = true ↔
+      m.model.before (fun x y => lt x y = true) (fun v => p[v] = true) (fun v => q[v] = true) rp rq w := by
+  simp only [compare, before, model, Fin.getElem_fin, Vector.getElem_ofFn, List.any_eq_true,
+    List.mem_cons, Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true', List.all_eq_true, Fin.eta]
+  refine exists_congr fun v => ?_
+  have hv (u : Fin n) : u ∈ m.above[v.val] ↔ v ∈ m.below[u.val] := hm u v
+  have hw : v ∈ m.above[w.val] ↔ w ∈ m.below[v.val] := hm v w
+  grind
+
+theorem truth_iff (hm : m.Converse) (A : Tableau.Formula) :
+    ∀ i : Fin n, (m.truth A)[i] = true ↔ m.model.Sat A i := by
+  induction A with
+  | atom a => intro i; simp [truth, Sat, model]
+  | bot => intro i; simp [truth, Sat]
+  | neg A ih => intro i; simp [truth, Sat, ← ih]
+  | and A B ihA ihB => intro i; simp [truth, Sat, ← ihA, ← ihB]
+  | or A B ihA ihB => intro i; simp [truth, Sat, ← ihA, ← ihB]
+  | imp A B ihA ihB => intro i; simp [truth, Sat, ← ihA, ← ihB]; grind
+  | iff A B ihA ihB => intro i; simp [truth, Sat, ← ihA, ← ihB]
+  | box A ih => intro i; simp only [truth, Sat, box_iff, ih]
+  | dia A ih => intro i; simp only [truth, Sat, dia_iff, ih]
+  | prec A B ihA ihB =>
+    intro i
+    simp only [truth, Sat, compare_iff hm, box_iff, ihA, ihB, decide_eq_true_eq]
+    rfl
+  | preceq A B ihA ihB =>
+    intro i
+    simp only [truth, Sat, compare_iff hm, box_iff, ihA, ihB, decide_eq_true_eq]
+    rfl
+
+/-- A world sees the worlds that it is on the way down to. -/
+theorem sees_of (ws : Array World) (i j : Fin ws.size) :
+    (Countermodel.of ws).model.sees i j ↔ ((ways ws).getD i [] ++ [i.val]) <+: (ways ws).getD j [] := by
+  simp [Countermodel.of, model]
+
+theorem of_converse (ws : Array World) : (Countermodel.of ws).Converse := by
+  intro i j
+  simp [Countermodel.of]
+
+/-- The model of an open branch is a tree: the ways down to its worlds are what make it one,
+whatever they are. -/
+theorem of_isTree (ws : Array World) : (Countermodel.of ws).model.IsTree where
+  trans x y hxy z hyz := by
+    rw [sees_of] at *
+    exact hxy.trans ((List.prefix_append _ _).trans hyz)
+  irrefl x h := by
+    rw [sees_of] at h
+    have := h.length_le
+    simp at this
+  linear x z hxz y hyz := by
+    simp only [sees_of] at *
+    rcases List.prefix_or_prefix_of_prefix hxz hyz with h | h <;>
+      rcases List.prefix_concat_iff.mp h with h | h
+    · exact .inr (.inl (Fin.ext (by simpa using (List.append_inj' h rfl).2)))
+    · exact .inl h
+    · exact .inr (.inl (Fin.ext (by simpa using (List.append_inj' h rfl).2.symm)))
+    · exact .inr (.inr h)
+
+end Countermodel
+
+/-- A sentence that fails at the first world of the model of an open branch is not a theorem
+of R⁻. -/
+theorem refuted_sound {ws : Array World} {A : Tableau.Formula} (h : refuted ws A = true) :
+    A.pl ∉ LogicRMinus := by
+  unfold refuted at h
+  split at h
+  · rename_i hpos
+    have : Nonempty (Fin ws.size) := ⟨⟨0, hpos⟩⟩
+    have : Finite (Fin ws.size) := Finite.of_fintype _
+    refine KripkeModel.not_mem (Countermodel.of_isTree ws) ⟨0, hpos⟩ fun hA => ?_
+    rw [← Countermodel.truth_iff (Countermodel.of_converse ws)] at hA
+    simp [hA] at h
+  · simp at h
 
 end Tableau
