@@ -1,5 +1,5 @@
 name = "verify-provability"
-defaultTargets = ["GLVerify"]
+defaultTargets = ["RVerify"]
 
 [[require]]
 name = "decide-provability"
@@ -12,11 +12,11 @@ git = "https://github.com/FormalizedFormalLogic/ProvabilityLogic"
 rev = "60c41f4e6b1914b5f24f498d47c2cb8c003160f6"
 
 # The Lean REPL that the Python package `lean-interact` drives, at the tag for this toolchain:
-# the wrapper runs it in this project, with `GLVerify` imported.
+# the wrapper runs it in this project, with `RVerify` imported.
 [[require]]
 name = "REPL"
 git = "https://github.com/augustepoiroux/repl"
 rev = "v1.3.19_lean-toolchain-v4.34.0"
 
 [[lean_lib]]
-name = "GLVerify"
+name = "RVerify"
